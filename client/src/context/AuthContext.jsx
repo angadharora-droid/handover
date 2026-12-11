@@ -43,7 +43,7 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
-  // identifier is an email, or a phone number for admin accounts.
+  // identifier is an email, a login ID, or a phone number for admin accounts.
   const login = useCallback(async (identifier, password) => {
     const r = await api.post('/auth/login', { identifier, password });
     localStorage.setItem(TOKEN_KEY, r.data.token);

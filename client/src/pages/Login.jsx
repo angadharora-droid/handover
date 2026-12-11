@@ -89,7 +89,7 @@ export default function Login() {
 
             <div>
               <label htmlFor="identifier" className="input-label">
-                Email or phone number
+                Email, phone number or login ID
               </label>
               <input
                 id="identifier"

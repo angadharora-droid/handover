@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { apiError } from '../lib/api';
 import { passwordProblem, credentialHint } from '../lib/passwordPolicy';
+import { loginIdProblem, normalizeLoginId } from '../lib/loginId';
 import { PageHeader, LoadingScreen } from '../components/ui';
 import { ErrorBox } from './Home';
 
@@ -46,6 +47,7 @@ const EMPTY = {
   name: '',
   email: '',
   phone: '',
+  loginId: '',
   password: '',
   role: 'cph',
   designation: '',
@@ -178,6 +180,52 @@ function PasswordPanel({ user, onClose }) {
   );
 }
 
+// Login ID in the users list: saved when the box loses focus; a blank box
+// clears it. A refused ID (bad format, already taken) is shown under the box.
+function LoginIdCell({ user }) {
+  const updateUser = useUpdateUser();
+  const saved = user.loginId || '';
+  const [value, setValue] = useState(saved);
+  const [error, setError] = useState('');
+
+  const onBlur = async () => {
+    const next = normalizeLoginId(value);
+    setValue(next);
+    if (next === saved) {
+      setError('');
+      return;
+    }
+    const problem = loginIdProblem(next);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError('');
+    try {
+      await updateUser.mutateAsync({ id: user.id, loginId: next });
+    } catch (err) {
+      setError(apiError(err, 'Could not update the login ID'));
+    }
+  };
+
+  return (
+    <div>
+      <input
+        value={value}
+        placeholder="e.g. rakesh.k"
+        autoCapitalize="none"
+        spellCheck={false}
+        aria-label={`Login ID for ${user.name}`}
+        className="w-32 rounded-md border border-transparent bg-transparent px-2 py-1 text-xs text-stone-600 transition placeholder:text-stone-300 hover:border-stone-200 focus:border-maroon/40 focus:bg-white focus:outline-none"
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onBlur={onBlur}
+      />
+      {error && <div className="mt-1 w-48 text-[11px] leading-snug text-maroon">{error}</div>}
+    </div>
+  );
+}
+
 export default function Users() {
   const { user: me } = useAuth();
   const { data: users, isLoading, error } = useUsers();
@@ -201,7 +249,7 @@ export default function Users() {
   const onCreate = async (e) => {
     e.preventDefault();
     setFormError('');
-    const problem = passwordProblem(form.role, form.password);
+    const problem = loginIdProblem(form.loginId) || passwordProblem(form.role, form.password);
     if (problem) {
       setFormError(problem);
       return;
@@ -275,6 +323,15 @@ export default function Users() {
           />
           <input
             className="field"
+            placeholder="Login ID (optional), e.g. rakesh.k"
+            aria-label="Login ID"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={form.loginId}
+            onChange={(e) => setForm({ ...form, loginId: e.target.value })}
+          />
+          <input
+            className="field"
             placeholder="Designation (optional)"
             value={form.designation}
             onChange={(e) => setForm({ ...form, designation: e.target.value })}
@@ -333,6 +390,7 @@ export default function Users() {
               <th className="px-4 py-2.5 font-semibold">Name</th>
               <th className="px-4 py-2.5 font-semibold">Email</th>
               <th className="px-4 py-2.5 font-semibold">Phone</th>
+              <th className="px-4 py-2.5 font-semibold">Login ID</th>
               <th className="px-4 py-2.5 font-semibold">Role</th>
               <th className="px-4 py-2.5 font-semibold">Sections</th>
               <th className="px-4 py-2.5 font-semibold">Status</th>
@@ -371,6 +429,10 @@ export default function Users() {
                           if (v !== (u.phone || '')) updateUser.mutate({ id: u.id, phone: v });
                         }}
                       />
+                    </td>
+                    <td className="px-4 py-3">
+                      {/* Keyed on the saved value so a refetch resets the box. */}
+                      <LoginIdCell key={u.loginId || 'none'} user={u} />
                     </td>
                     <td className="px-4 py-3">
                       <select
@@ -464,14 +526,14 @@ export default function Users() {
                   </tr>
                   {passwordFor === u.id && !isMe && (
                     <tr className="bg-stone-50/60">
-                      <td colSpan={7} className="px-4 py-3">
+                      <td colSpan={8} className="px-4 py-3">
                         <PasswordPanel user={u} onClose={() => setPasswordFor(null)} />
                       </td>
                     </tr>
                   )}
                   {open && !noSections && (
                     <tr className="bg-stone-50/60">
-                      <td colSpan={7} className="px-4 py-3">
+                      <td colSpan={8} className="px-4 py-3">
                         <SectionPicker
                           areas={areas}
                           selected={u.assignedAreas || []}

@@ -5,6 +5,7 @@ import { CHECKLIST } from '../data/checklist.js';
 import { phoneKey } from '../utils/phone.js';
 import { passwordPolicyError } from '../utils/passwordPolicy.js';
 import { clearLoginFailures } from '../utils/loginGuard.js';
+import { normalizeLoginId, loginIdError, isLoginIdClash, LOGIN_ID_TAKEN } from '../utils/loginId.js';
 
 const router = Router();
 
@@ -26,13 +27,23 @@ async function phoneInUse(phone, excludeId) {
   return others.some((u) => phoneKey(u.phone) === key && u._id.toString() !== excludeId);
 }
 
+// Checks a login ID (already normalised) before it is saved; returns
+// { status, error } when it must be refused.
+async function loginIdProblem(loginId, excludeId) {
+  const error = loginIdError(loginId);
+  if (error) return { status: 400, error };
+  const taken = await User.exists(excludeId ? { loginId, _id: { $ne: excludeId } } : { loginId });
+  return taken ? { status: 409, error: LOGIN_ID_TAKEN } : null;
+}
+
 router.get('/', async (req, res) => {
   const users = await User.find().sort({ createdAt: 1 });
   res.json({ users: users.map((u) => u.toSafeJSON()) });
 });
 
 router.post('/', async (req, res) => {
-  const { name, email, phone, password, role, designation, assignedAreas } = req.body || {};
+  const { name, email, phone, loginId, password, role, designation, assignedAreas } =
+    req.body || {};
   if (!name || !email || !password) {
     return res.status(400).json({ error: 'name, email and PIN or password are required' });
   }
@@ -50,21 +61,35 @@ router.post('/', async (req, res) => {
     return res.status(409).json({ error: 'A user with that phone number already exists' });
   }
 
+  // Optional; left unset (not '') when blank.
+  const loginIdVal = normalizeLoginId(loginId);
+  if (loginIdVal) {
+    const problem = await loginIdProblem(loginIdVal);
+    if (problem) return res.status(problem.status).json({ error: problem.error });
+  }
+
   const user = new User({
     name,
     email,
     phone: phoneVal,
+    loginId: loginIdVal || undefined,
     role: role || 'cph',
     designation: designation || '',
     assignedAreas: sanitizeAreas(assignedAreas),
   });
   await user.setPassword(password);
-  await user.save();
+  try {
+    await user.save();
+  } catch (err) {
+    if (isLoginIdClash(err)) return res.status(409).json({ error: LOGIN_ID_TAKEN });
+    throw err;
+  }
   res.status(201).json({ user: user.toSafeJSON() });
 });
 
 router.patch('/:id', async (req, res) => {
-  const { name, role, designation, active, password, phone, assignedAreas } = req.body || {};
+  const { name, role, designation, active, password, phone, loginId, assignedAreas } =
+    req.body || {};
   const user = await User.findById(req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
 
@@ -78,6 +103,15 @@ router.patch('/:id', async (req, res) => {
       return res.status(409).json({ error: 'A user with that phone number already exists' });
     }
     user.phone = phoneVal;
+  }
+  if (loginId !== undefined) {
+    const loginIdVal = normalizeLoginId(loginId);
+    if (loginIdVal) {
+      const problem = await loginIdProblem(loginIdVal, user._id);
+      if (problem) return res.status(problem.status).json({ error: problem.error });
+    }
+    // Blank clears it: the field is removed, never stored as ''.
+    user.loginId = loginIdVal || undefined;
   }
   if (role !== undefined) {
     if (!ROLE_VALUES.includes(role)) {
@@ -93,7 +127,12 @@ router.patch('/:id', async (req, res) => {
     await user.setPassword(password);
   }
 
-  await user.save();
+  try {
+    await user.save();
+  } catch (err) {
+    if (isLoginIdClash(err)) return res.status(409).json({ error: LOGIN_ID_TAKEN });
+    throw err;
+  }
 
   // A reset usually follows a run of failed sign-ins, so lift any lockout on
   // this account — otherwise the new password would be refused until it expires.
@@ -101,6 +140,7 @@ router.patch('/:id', async (req, res) => {
     clearLoginFailures(user.email);
     const key = phoneKey(user.phone);
     if (key) clearLoginFailures(key);
+    if (user.loginId) clearLoginFailures(user.loginId);
   }
 
   res.json({ user: user.toSafeJSON() });

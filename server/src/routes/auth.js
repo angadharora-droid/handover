@@ -10,11 +10,21 @@ import { loginBlocked, recordLoginFailure, clearLoginFailures } from '../utils/l
 
 const router = Router();
 
-// The identifier is either an email (contains "@", matches any user) or a
-// phone number (admins only — other roles must sign in with their email).
+// A login ID always starts with a letter, so an identifier with no "@" but
+// with letters is a login ID; one with no letters at all is a phone number.
+function isLoginId(identifier) {
+  return !identifier.includes('@') && /[a-z]/i.test(identifier);
+}
+
+// The identifier is an email (contains "@", matches any user), a login ID set
+// by an admin (matches any user), or a phone number (admins only — other
+// roles must sign in with their email or login ID).
 async function findByIdentifier(identifier) {
   if (identifier.includes('@')) {
     return User.findOne({ email: identifier.toLowerCase() });
+  }
+  if (isLoginId(identifier)) {
+    return User.findOne({ loginId: identifier.toLowerCase() });
   }
   const key = phoneKey(identifier);
   if (!key) return null;
@@ -28,11 +38,11 @@ router.post('/login', async (req, res) => {
   const identifier = String(body.identifier ?? body.email ?? '').trim();
   const password = body.password;
   if (!identifier || !password) {
-    return res.status(400).json({ error: 'Email or phone number and PIN or password are required' });
+    return res.status(400).json({ error: 'Email, phone number or login ID and PIN or password are required' });
   }
 
   // Throttle key: normalised so "+91 98765-43210" and "9876543210" share a counter.
-  const idKey = identifier.includes('@')
+  const idKey = identifier.includes('@') || isLoginId(identifier)
     ? identifier.toLowerCase()
     : phoneKey(identifier) || identifier;
   if (loginBlocked(req.ip, idKey)) {
