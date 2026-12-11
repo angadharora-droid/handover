@@ -34,7 +34,7 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const { name, email, phone, password, role, designation, assignedAreas } = req.body || {};
   if (!name || !email || !password) {
-    return res.status(400).json({ error: 'name, email and password are required' });
+    return res.status(400).json({ error: 'name, email and PIN or password are required' });
   }
   if (role && !ROLE_VALUES.includes(role)) {
     return res.status(400).json({ error: `role must be one of: ${ROLE_VALUES.join(', ')}` });

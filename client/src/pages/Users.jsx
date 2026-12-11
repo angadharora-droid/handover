@@ -20,6 +20,7 @@ import {
 } from '../lib/queries';
 import { useAuth } from '../context/AuthContext';
 import { apiError } from '../lib/api';
+import { passwordProblem, credentialHint } from '../lib/passwordPolicy';
 import { PageHeader, LoadingScreen } from '../components/ui';
 import { ErrorBox } from './Home';
 
@@ -94,18 +95,8 @@ function SectionPicker({ areas, selected, onToggle, onAll, onClear }) {
   );
 }
 
-// Mirrors the server's role-based password policy so most mistakes are caught
-// before the request is sent (the server still has the final say).
-function passwordProblem(role, pw) {
-  if (role === 'admin') {
-    if (/^\d{4}$/.test(pw) || /^\d{6}$/.test(pw) || pw.length >= 8) return '';
-    return 'Use a 4-digit PIN, a 6-digit PIN, or at least 8 characters';
-  }
-  return pw.length >= 8 ? '' : 'Password must be at least 8 characters';
-}
-
-// Inline form for an administrator to set a new password on someone else's
-// account — no current password needed.
+// Inline form for an administrator to set a new PIN or password on someone
+// else's account — no current password needed.
 function PasswordPanel({ user, onClose }) {
   const updateUser = useUpdateUser();
   const [password, setPassword] = useState('');
@@ -128,7 +119,7 @@ function PasswordPanel({ user, onClose }) {
       setPassword('');
       setDone(true);
     } catch (err) {
-      setError(apiError(err, 'Could not update the password'));
+      setError(apiError(err, 'Could not update the PIN or password'));
     }
   };
 
@@ -136,7 +127,7 @@ function PasswordPanel({ user, onClose }) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
         <span className="flex items-center gap-1.5">
-          <Check className="h-4 w-4 shrink-0" /> Password updated for {user.name}. Share it with
+          <Check className="h-4 w-4 shrink-0" /> PIN/password updated for {user.name}. Share it with
           them — it works from their next sign-in.
         </span>
         <button type="button" onClick={onClose} className="btn btn-outline btn-sm">
@@ -149,7 +140,7 @@ function PasswordPanel({ user, onClose }) {
   return (
     <form onSubmit={onSubmit} className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5">
       <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-        Set a new password for {user.name}
+        Set a new PIN or password for {user.name}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
@@ -158,8 +149,8 @@ function PasswordPanel({ user, onClose }) {
             type={show ? 'text' : 'password'}
             autoComplete="new-password"
             autoFocus
-            placeholder={isAdminAccount ? 'Password or 4/6-digit PIN' : 'Password (8+ characters)'}
-            aria-label={`New password for ${user.name}`}
+            placeholder={isAdminAccount ? '4/6-digit PIN or password' : '6-digit PIN or password'}
+            aria-label={`New PIN or password for ${user.name}`}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -168,19 +159,20 @@ function PasswordPanel({ user, onClose }) {
             type="button"
             onClick={() => setShow((s) => !s)}
             className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-stone-400 transition hover:text-ink"
-            title={show ? 'Hide password' : 'Show password'}
-            aria-label={show ? 'Hide password' : 'Show password'}
+            title={show ? 'Hide PIN or password' : 'Show PIN or password'}
+            aria-label={show ? 'Hide PIN or password' : 'Show PIN or password'}
           >
             {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
         <button type="submit" disabled={updateUser.isPending} className="btn btn-primary btn-sm">
-          <KeyRound className="h-4 w-4" /> {updateUser.isPending ? 'Saving…' : 'Save Password'}
+          <KeyRound className="h-4 w-4" /> {updateUser.isPending ? 'Saving…' : 'Save'}
         </button>
         <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
           Cancel
         </button>
       </div>
+      <p className="mt-1.5 text-xs text-stone-400">{credentialHint(user.role)}</p>
       {error && <div className="mt-2 text-sm text-maroon">{error}</div>}
     </form>
   );
@@ -209,6 +201,11 @@ export default function Users() {
   const onCreate = async (e) => {
     e.preventDefault();
     setFormError('');
+    const problem = passwordProblem(form.role, form.password);
+    if (problem) {
+      setFormError(problem);
+      return;
+    }
     try {
       await createUser.mutateAsync({ ...form, assignedAreas: noSections ? [] : form.assignedAreas });
       setForm(EMPTY);
@@ -263,7 +260,8 @@ export default function Users() {
           <input
             className="field"
             type="password"
-            placeholder={form.role === 'admin' ? 'Password or 4/6-digit PIN' : 'Password (8+ characters)'}
+            placeholder={form.role === 'admin' ? '4/6-digit PIN or password' : '6-digit PIN or password'}
+            aria-label="PIN or password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             required
@@ -296,6 +294,7 @@ export default function Users() {
             {createUser.isPending ? 'Adding…' : 'Add User'}
           </button>
         </div>
+        <p className="mt-2 text-xs text-stone-400">PIN or password: {credentialHint(form.role)}</p>
 
         {noSections ? (
           <div className="mt-3 flex items-center gap-1.5 text-xs text-stone-500">
@@ -307,7 +306,7 @@ export default function Users() {
             ) : (
               <>
                 <ShieldCheck className="h-3.5 w-3.5 text-maroon" /> Administrators can update every
-                section, sign in with their phone number, and use a 4- or 6-digit PIN.
+                section, sign in with their phone number, and also use a 4-digit PIN.
               </>
             )}
           </div>
@@ -442,8 +441,8 @@ export default function Users() {
                               className={`rounded-md p-1.5 transition hover:bg-maroon-light hover:text-maroon ${
                                 passwordFor === u.id ? 'bg-maroon-light text-maroon' : 'text-stone-400'
                               }`}
-                              title="Set password"
-                              aria-label={`Set password for ${u.name}`}
+                              title="Set PIN or password"
+                              aria-label={`Set PIN or password for ${u.name}`}
                               aria-expanded={passwordFor === u.id}
                             >
                               <KeyRound className="h-4 w-4" />

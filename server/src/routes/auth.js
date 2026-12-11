@@ -28,7 +28,7 @@ router.post('/login', async (req, res) => {
   const identifier = String(body.identifier ?? body.email ?? '').trim();
   const password = body.password;
   if (!identifier || !password) {
-    return res.status(400).json({ error: 'Email or phone number and password are required' });
+    return res.status(400).json({ error: 'Email or phone number and PIN or password are required' });
   }
 
   // Throttle key: normalised so "+91 98765-43210" and "9876543210" share a counter.
@@ -84,12 +84,12 @@ router.get('/me', authRequired, (req, res) => {
 router.post('/change-password', authRequired, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !newPassword) {
-    return res.status(400).json({ error: 'Current and new password are required' });
+    return res.status(400).json({ error: 'Current and new PIN or password are required' });
   }
 
   const ok = await req.user.verifyPassword(currentPassword);
   // 400, not 401 — the client treats a 401 as an expired session and logs out.
-  if (!ok) return res.status(400).json({ error: 'Current password is incorrect' });
+  if (!ok) return res.status(400).json({ error: 'Current PIN/password is incorrect' });
 
   const policyError = passwordPolicyError(req.user.role, newPassword);
   if (policyError) return res.status(400).json({ error: policyError });

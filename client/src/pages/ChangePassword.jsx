@@ -4,12 +4,13 @@ import { useAuth } from '../context/AuthContext';
 import { useChangePassword } from '../lib/queries';
 import { apiError } from '../lib/api';
 import { PageHeader, Spinner } from '../components/ui';
+import { passwordProblem, credentialHint } from '../lib/passwordPolicy';
 
-// Admins may replace their password with a short numeric PIN; everyone else
-// keeps the 8+ character rule (the server enforces the same policy).
+// Everyone may use a 6-digit PIN instead of a password; admins may also use a
+// 4-digit PIN (the server enforces the same policy).
 const MODES = [
   { val: 'text', label: 'Text password' },
-  { val: 'pin4', label: '4-digit PIN' },
+  { val: 'pin4', label: '4-digit PIN', adminOnly: true },
   { val: 'pin6', label: '6-digit PIN' },
 ];
 
@@ -19,6 +20,7 @@ export default function ChangePassword() {
   const { user } = useAuth();
   const changePassword = useChangePassword();
   const isAdmin = user?.role === 'admin';
+  const modes = MODES.filter((m) => isAdmin || !m.adminOnly);
 
   const [mode, setMode] = useState('text');
   const [current, setCurrent] = useState('');
@@ -49,8 +51,9 @@ export default function ChangePassword() {
       setError(`PIN must be exactly ${pinLen} digits`);
       return;
     }
-    if (!pinLen && next.length < 8) {
-      setError('Password must be at least 8 characters');
+    const problem = passwordProblem(user?.role, next);
+    if (problem) {
+      setError(problem);
       return;
     }
     if (next !== confirm) {
@@ -70,7 +73,7 @@ export default function ChangePassword() {
 
   const pinProps = pinLen
     ? { inputMode: 'numeric', pattern: '[0-9]*', maxLength: pinLen }
-    : { minLength: 8 };
+    : {};
 
   return (
     <div>
@@ -117,30 +120,28 @@ export default function ChangePassword() {
             />
           </div>
 
-          {isAdmin && (
-            <div>
-              <span className="input-label">New password type</span>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1">
-                {MODES.map((m) => (
-                  <button
-                    key={m.val}
-                    type="button"
-                    onClick={() => switchMode(m.val)}
-                    className={`rounded-md px-2 py-1.5 text-xs font-medium transition ${
-                      mode === m.val
-                        ? 'bg-white text-maroon shadow-sm'
-                        : 'text-stone-500 hover:text-ink'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-xs text-stone-400">
-                As an administrator you can use a short numeric PIN instead of a full password.
-              </p>
+          <div>
+            <span className="input-label">New PIN or password</span>
+            <div
+              className={`grid ${modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1`}
+            >
+              {modes.map((m) => (
+                <button
+                  key={m.val}
+                  type="button"
+                  onClick={() => switchMode(m.val)}
+                  className={`rounded-md px-2 py-1.5 text-xs font-medium transition ${
+                    mode === m.val
+                      ? 'bg-white text-maroon shadow-sm'
+                      : 'text-stone-500 hover:text-ink'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
-          )}
+            <p className="mt-1.5 text-xs text-stone-400">{credentialHint(user?.role)}</p>
+          </div>
 
           <div>
             <label htmlFor="new-password" className="input-label">

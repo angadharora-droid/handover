@@ -107,7 +107,7 @@ export default function Login() {
 
             <div>
               <label htmlFor="password" className="input-label">
-                Password
+                PIN or password
               </label>
               <div className="relative">
                 <input
@@ -115,6 +115,7 @@ export default function Login() {
                   type={show ? 'text' : 'password'}
                   autoComplete="current-password"
                   className="field pr-10"
+                  placeholder="6-digit PIN or password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -122,7 +123,7 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => setShow((s) => !s)}
-                  aria-label={show ? 'Hide password' : 'Show password'}
+                  aria-label={show ? 'Hide PIN or password' : 'Show PIN or password'}
                   className="absolute inset-y-0 right-0 flex items-center px-3 text-stone-400 hover:text-stone-600"
                 >
                   {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
