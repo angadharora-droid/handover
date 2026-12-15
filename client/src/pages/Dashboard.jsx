@@ -93,13 +93,15 @@ function MetricCard({ icon: Icon, label, value, color, tint }) {
 export default function Dashboard() {
   const { data: cl, isLoading: l1, error: e1 } = useChecklist();
   const { data: entries, isLoading: l2, error: e2 } = useEntries();
-  const { data: customItems } = useCustomItems();
+  // Wait for custom items too: entries for them are only listed once their
+  // names are known.
+  const { data: customItems, isLoading: l3, error: e3 } = useCustomItems();
   const [tab, setTab] = useState('area');
   // Which status row on the "By Status" tab is expanded (null = none).
   const [openStatus, setOpenStatus] = useState(null);
 
-  if (l1 || l2) return <LoadingScreen />;
-  if (e1 || e2) return <ErrorBox error={e1 || e2} />;
+  if (l1 || l2 || l3) return <LoadingScreen />;
+  if (e1 || e2 || e3) return <ErrorBox error={e1 || e2 || e3} />;
 
   const checklist = cl.checklist;
   const map = buildEntryMap(entries);

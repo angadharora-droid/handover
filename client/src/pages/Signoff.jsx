@@ -10,7 +10,7 @@ import {
   useCustomItems,
   useUsers,
 } from '../lib/queries';
-import { getItems, isImmediateAction, buildNameLookup } from '../lib/checklist';
+import { isImmediateAction, buildNameLookup, namedEntries } from '../lib/checklist';
 import { STATUS_LABEL, STATUS_SECTION, STATUS_COLOR } from '../lib/statusStyles';
 import { useAuth } from '../context/AuthContext';
 import { formatDateTime } from '../lib/format';
@@ -23,23 +23,12 @@ import { ErrorBox } from './Home';
 const HGA_SCOPE = new Set(['pending-install', 'docs-pending', 'damaged', 'phase2', 'next-visit']);
 
 function collect(checklist, entries, keywords, customItems) {
-  const nameLookup = {};
-  Object.keys(checklist).forEach((area) => {
-    getItems(checklist, area).forEach((it) => {
-      nameLookup[`${area}::${it.id}`] = it.name;
-    });
-  });
-  (customItems || []).forEach((c) => {
-    nameLookup[`${c.area}::${c.id}`] = c.name;
-  });
-
+  const nameLookup = buildNameLookup(checklist, customItems);
   const byStatus = {};
   const immediate = [];
-  (entries || []).forEach((e) => {
-    if (!e.status) return;
-    const rec = { ...e, item: nameLookup[`${e.area}::${e.itemId}`] || e.itemId };
-    (byStatus[e.status] ||= []).push(rec);
-    if (e.remarks && isImmediateAction(e.remarks, keywords)) immediate.push(rec);
+  namedEntries(entries, nameLookup).forEach((rec) => {
+    (byStatus[rec.status] ||= []).push(rec);
+    if (rec.remarks && isImmediateAction(rec.remarks, keywords)) immediate.push(rec);
   });
   return { byStatus, immediate };
 }
@@ -65,12 +54,10 @@ function collectReportGroups(checklist, entries, keywords, customItems, statusOr
   const byStatus = {}; // status -> area -> items
   const byArea = {}; // area -> status -> items
   const immediate = [];
-  (entries || []).forEach((e) => {
-    if (!e.status) return;
-    const rec = { ...e, item: nameLookup[`${e.area}::${e.itemId}`] || e.itemId };
-    ((byStatus[e.status] ||= {})[e.area] ||= []).push(rec);
-    ((byArea[e.area] ||= {})[e.status] ||= []).push(rec);
-    if (e.remarks && isImmediateAction(e.remarks, keywords)) immediate.push(rec);
+  namedEntries(entries, nameLookup).forEach((rec) => {
+    ((byStatus[rec.status] ||= {})[rec.area] ||= []).push(rec);
+    ((byArea[rec.area] ||= {})[rec.status] ||= []).push(rec);
+    if (rec.remarks && isImmediateAction(rec.remarks, keywords)) immediate.push(rec);
   });
 
   const sortItems = (list) =>
@@ -250,7 +237,9 @@ export default function Signoff() {
   const { data: entries, isLoading: l2, error: e2 } = useEntries();
   const { data: finalData } = useFinalSignoff();
   const { data: handover } = useHandover();
-  const { data: customItems } = useCustomItems();
+  // Wait for custom items too: entries for them are only listed once their
+  // names are known.
+  const { data: customItems, isLoading: l3, error: e3 } = useCustomItems();
   const finalise = useFinalise();
   const unlock = useUnlockFinal();
   const { user } = useAuth();
@@ -300,8 +289,8 @@ export default function Signoff() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing, user]);
 
-  if (l1 || l2) return <LoadingScreen />;
-  if (e1 || e2) return <ErrorBox error={e1 || e2} />;
+  if (l1 || l2 || l3) return <LoadingScreen />;
+  if (e1 || e2 || e3) return <ErrorBox error={e1 || e2 || e3} />;
 
   const checklist = cl.checklist;
   const { byStatus, immediate } = collect(checklist, entries, cl.immediateKeywords, customItems);

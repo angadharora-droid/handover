@@ -136,14 +136,28 @@ export function buildNameLookup(checklist, customItems) {
   return lookup;
 }
 
-// status -> [entry, …] with the item name resolved. Entries with no status set
-// are skipped (those items are simply "not started").
-export function groupEntriesByStatus(entries, nameLookup) {
-  const byStatus = {};
+// The entries worth listing, each with its item name resolved. Skipped:
+//  - entries with no status set (those items are simply "not started");
+//  - entries whose area/item isn't in the checklist any more (saved before an
+//    area was renamed or removed). No checklist screen shows them and progress
+//    doesn't count them, so lists and reports leave them out too, instead of
+//    showing them under the wrong area by bare id.
+export function namedEntries(entries, nameLookup) {
+  const out = [];
   (entries || []).forEach((e) => {
     if (!e.status) return;
-    const rec = { ...e, item: nameLookup[`${e.area}::${e.itemId}`] || e.itemId };
-    (byStatus[e.status] ||= []).push(rec);
+    const item = nameLookup[`${e.area}::${e.itemId}`];
+    if (!item) return;
+    out.push({ ...e, item });
+  });
+  return out;
+}
+
+// status -> [entry, …] with the item name resolved (see namedEntries).
+export function groupEntriesByStatus(entries, nameLookup) {
+  const byStatus = {};
+  namedEntries(entries, nameLookup).forEach((rec) => {
+    (byStatus[rec.status] ||= []).push(rec);
   });
   return byStatus;
 }

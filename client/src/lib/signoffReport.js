@@ -252,7 +252,8 @@ export function buildSignoffReportHtml({
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   td { padding: 7px 14px; border-top: 1px solid #f4f2ec; vertical-align: top; font-size: 12.5px; word-break: break-word; }
   tr:first-child td { border-top: 0; }
-  td.num { width: 26px; color: #b4b2a9; font-variant-numeric: tabular-nums; }
+  /* Wide enough for 3-digit row numbers without wrapping ("1" / "0"). */
+  td.num { width: 40px; padding-right: 4px; white-space: nowrap; color: #b4b2a9; font-variant-numeric: tabular-nums; }
   .item-name { font-weight: 600; color: var(--ink); }
   .room {
     display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px;
