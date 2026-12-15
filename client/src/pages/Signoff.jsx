@@ -144,6 +144,38 @@ function todayStr() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+// A small pill-style single-choice control (report type, report layout).
+function Segmented({ label, value, onChange, options }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs font-medium text-stone-500">{label}</span>
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className="inline-flex rounded-full border border-stone-200 p-0.5"
+      >
+        {options.map((opt) => {
+          const on = value === opt.val;
+          return (
+            <button
+              key={opt.val}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(opt.val)}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                on ? 'bg-maroon text-white' : 'text-stone-600 hover:text-maroon'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // A checkbox group for the report filters. Nothing ticked means "no
 // restriction", which is why the empty state reads as "All … included" rather
 // than as an empty selection.
@@ -235,8 +267,13 @@ export default function Signoff() {
   const [formError, setFormError] = useState('');
   const [touched, setTouched] = useState(false);
 
-  // Download-report filters. Non-admins are locked to their own entries; admins
-  // may pick any user (or all). Empty date bounds mean "all dates".
+  // Report type:
+  //  - 'current': where every item stands now — its latest status, whoever set
+  //    it and whenever. Only the status/area filters apply.
+  //  - 'changes': only the items updated within the chosen dates. Non-admins are
+  //    locked to their own entries; admins may pick any user (or all). Empty
+  //    date bounds mean "all dates".
+  const [reportMode, setReportMode] = useState('current');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [reportUserId, setReportUserId] = useState('');
@@ -271,41 +308,33 @@ export default function Signoff() {
   const nextVisit = byStatus['next-visit'] || [];
   const hasAny = Object.values(byStatus).some((l) => l.length);
 
+  const currentMode = reportMode === 'current';
+  const hasReportFilters =
+    reportStatuses.length > 0 ||
+    reportAreas.length > 0 ||
+    (!currentMode && !!(fromDate || toDate || reportUserId));
+
   const onDownload = () => {
-    // Non-admins always export their own work; admins choose (blank = everyone).
-    const effectiveUserId = isAdmin ? reportUserId : user?.id;
-    const filtered = filterEntries(entries, {
-      from: fromDate,
-      to: toDate,
-      userId: effectiveUserId,
-      statuses: reportStatuses,
-      areas: reportAreas,
-    });
+    // Current status: every entry's latest status, whoever set it and whenever.
+    // Changes: only entries updated within the dates; non-admins always export
+    // their own work, admins choose (blank = everyone).
+    const filtered = filterEntries(
+      entries,
+      currentMode
+        ? { statuses: reportStatuses, areas: reportAreas }
+        : {
+            from: fromDate,
+            to: toDate,
+            userId: isAdmin ? reportUserId : user?.id,
+            statuses: reportStatuses,
+            areas: reportAreas,
+          }
+    );
     const {
       statuses: repStatuses,
       areas: repAreas,
       immediate: repImmediate,
     } = collectReportGroups(checklist, filtered, cl.immediateKeywords, customItems, cl.statusOrder);
-
-    // "Date" for a single day, "Date range" otherwise, so the heading reads
-    // naturally whether one date or a from–to span was chosen.
-    let dateLabel = 'All dates';
-    let dateHeading = 'Date range';
-    if (fromDate && toDate) {
-      if (fromDate === toDate) {
-        dateLabel = formatDay(fromDate);
-        dateHeading = 'Date';
-      } else {
-        dateLabel = `${formatDay(fromDate)} – ${formatDay(toDate)}`;
-      }
-    } else if (fromDate) dateLabel = `From ${formatDay(fromDate)}`;
-    else if (toDate) dateLabel = `Up to ${formatDay(toDate)}`;
-
-    let userLabel = 'All users';
-    if (!isAdmin) userLabel = user?.name || 'Your entries';
-    else if (reportUserId) {
-      userLabel = (users || []).find((u) => String(u.id) === String(reportUserId))?.name || 'Selected user';
-    }
 
     // Keep the chosen statuses/areas in the checklist's canonical order so the
     // heading reads the same way the sheet itself is ordered.
@@ -322,6 +351,36 @@ export default function Signoff() {
           .join(', ')
       : 'All areas';
 
+    let filterSummary;
+    if (currentMode) {
+      // Today's date goes into the title, so the saved PDF says which day the
+      // snapshot was taken.
+      filterSummary = { mode: 'current', dateLabel: formatDay(todayStr()), statusLabel, areaLabel };
+    } else {
+      // "Updated on" for a single day, "Updated" otherwise, so the heading reads
+      // as "items changed in this window" rather than as the status on a date.
+      let dateLabel = 'All dates';
+      let dateHeading = 'Updated';
+      if (fromDate && toDate) {
+        if (fromDate === toDate) {
+          dateLabel = formatDay(fromDate);
+          dateHeading = 'Updated on';
+        } else {
+          dateLabel = `${formatDay(fromDate)} – ${formatDay(toDate)}`;
+        }
+      } else if (fromDate) dateLabel = `From ${formatDay(fromDate)}`;
+      else if (toDate) dateLabel = `Up to ${formatDay(toDate)}`;
+
+      let userLabel = 'All users';
+      if (!isAdmin) userLabel = user?.name || 'Your entries';
+      else if (reportUserId) {
+        userLabel =
+          (users || []).find((u) => String(u.id) === String(reportUserId))?.name || 'Selected user';
+      }
+
+      filterSummary = { mode: 'changes', dateLabel, dateHeading, userLabel, statusLabel, areaLabel };
+    }
+
     downloadSignoffReport({
       handover,
       groupBy: reportGroupBy,
@@ -330,7 +389,7 @@ export default function Signoff() {
       immediate: repImmediate,
       existing,
       finalised,
-      filterSummary: { dateLabel, dateHeading, userLabel, statusLabel, areaLabel },
+      filterSummary,
       generatedAt: formatDateTime(new Date()),
     });
   };
@@ -372,115 +431,117 @@ export default function Signoff() {
         {/* Download report */}
         <div className="card p-5">
           <div className="text-sm font-semibold text-ink">Download Report</div>
-          <p className="mb-3 mt-0.5 text-xs text-stone-500">
-            Export the sign-off sheet as a printable PDF.{' '}
-            {isAdmin
-              ? 'Filter by date range, user, status and area, or leave blank for the full record.'
-              : 'Filter by date range, status and area — the report covers your own entries.'}{' '}
-            Group it by status, or area-wise to get one section per area.
+          <p className="mb-4 mt-0.5 text-xs text-stone-500">
+            Export the sign-off sheet as a printable PDF, grouped by status or area-wise (one
+            section per area).
           </p>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            {(() => {
-              const today = todayStr();
-              const isToday = fromDate === today && toDate === today;
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFromDate(today);
-                    setToDate(today);
-                  }}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    isToday
-                      ? 'border-maroon bg-maroon text-white'
-                      : 'border-stone-200 text-stone-600 hover:border-maroon/40 hover:text-maroon'
-                  }`}
-                >
-                  Today
-                </button>
-              );
-            })()}
-            {/* Report layout — status-first (default) or area-wise. */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-stone-500">Group by</span>
-              <div
-                role="radiogroup"
-                aria-label="Group report by"
-                className="inline-flex rounded-full border border-stone-200 p-0.5"
-              >
-                {[
-                  { val: 'status', label: 'Status' },
-                  { val: 'area', label: 'Area' },
-                ].map((opt) => {
-                  const on = reportGroupBy === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => setReportGroupBy(opt.val)}
-                      className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                        on ? 'bg-maroon text-white' : 'text-stone-600 hover:text-maroon'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <Segmented
+              label="Report"
+              value={reportMode}
+              onChange={setReportMode}
+              options={[
+                { val: 'current', label: 'Current status' },
+                { val: 'changes', label: 'Changes by date' },
+              ]}
+            />
+            <Segmented
+              label="Group by"
+              value={reportGroupBy}
+              onChange={setReportGroupBy}
+              options={[
+                { val: 'status', label: 'Status' },
+                { val: 'area', label: 'Area' },
+              ]}
+            />
           </div>
-          <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <div className="input-label">From date</div>
-              <input
-                type="date"
-                className="field"
-                value={fromDate}
-                max={toDate || undefined}
-                onChange={(e) => setFromDate(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="input-label">To date</div>
-              <input
-                type="date"
-                className="field"
-                value={toDate}
-                min={fromDate || undefined}
-                onChange={(e) => setToDate(e.target.value)}
-              />
-            </div>
-            {isAdmin ? (
-              <div>
-                <div className="input-label">User</div>
-                <select
-                  className="field"
-                  value={reportUserId}
-                  onChange={(e) => setReportUserId(e.target.value)}
-                >
-                  <option value="">All users</option>
-                  {(users || []).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div>
-                <div className="input-label">User</div>
-                <input className="field bg-stone-50 text-stone-500" value={user?.name || ''} disabled />
-              </div>
-            )}
-            <button onClick={onDownload} className="btn btn-primary">
-              <Download className="h-4 w-4" /> Download
-            </button>
+          <div className="mb-4 flex items-start gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-400" />
+            <span>
+              {currentMode
+                ? 'Where every item stands right now: its latest status, whoever set it and whenever. Tick statuses and areas to narrow it, or leave them blank for the full record.'
+                : isAdmin
+                  ? 'Only the items updated within the dates you pick, each shown with the status it has now. Narrow it by user, status and area, or leave them blank.'
+                  : 'Only the items you updated within the dates you pick, each shown with the status it has now. Narrow it by status and area, or leave them blank.'}
+            </span>
           </div>
 
+          {/* Date range + user — only for the "Changes by date" report. */}
+          {!currentMode && (
+            <div className="mb-4">
+              {(() => {
+                const today = todayStr();
+                const isToday = fromDate === today && toDate === today;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFromDate(today);
+                      setToDate(today);
+                    }}
+                    className={`mb-3 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      isToday
+                        ? 'border-maroon bg-maroon text-white'
+                        : 'border-stone-200 text-stone-600 hover:border-maroon/40 hover:text-maroon'
+                    }`}
+                  >
+                    Today
+                  </button>
+                );
+              })()}
+              <div className="grid items-end gap-4 sm:grid-cols-3">
+                <div>
+                  <div className="input-label">From date</div>
+                  <input
+                    type="date"
+                    className="field"
+                    value={fromDate}
+                    max={toDate || undefined}
+                    onChange={(e) => setFromDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <div className="input-label">To date</div>
+                  <input
+                    type="date"
+                    className="field"
+                    value={toDate}
+                    min={fromDate || undefined}
+                    onChange={(e) => setToDate(e.target.value)}
+                  />
+                </div>
+                {isAdmin ? (
+                  <div>
+                    <div className="input-label">User</div>
+                    <select
+                      className="field"
+                      value={reportUserId}
+                      onChange={(e) => setReportUserId(e.target.value)}
+                    >
+                      <option value="">All users</option>
+                      {(users || []).map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="input-label">User</div>
+                    <input
+                      className="field bg-stone-50 text-stone-500"
+                      value={user?.name || ''}
+                      disabled
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Status + area filters — nothing ticked means everything is included. */}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <CheckboxFilter
               label="Statuses"
               allLabel="All statuses"
@@ -501,20 +562,27 @@ export default function Signoff() {
             />
           </div>
 
-          {(fromDate || toDate || reportUserId || reportStatuses.length > 0 || reportAreas.length > 0) && (
-            <button
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-                setReportUserId('');
-                setReportStatuses([]);
-                setReportAreas([]);
-              }}
-              className="mt-3 text-xs font-medium text-maroon hover:underline"
-            >
-              Clear filters
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            {hasReportFilters ? (
+              <button
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                  setReportUserId('');
+                  setReportStatuses([]);
+                  setReportAreas([]);
+                }}
+                className="text-xs font-medium text-maroon hover:underline"
+              >
+                Clear filters
+              </button>
+            ) : (
+              <span />
+            )}
+            <button onClick={onDownload} className="btn btn-primary">
+              <Download className="h-4 w-4" /> Download
             </button>
-          )}
+          </div>
         </div>
 
         {/* Immediate actions */}

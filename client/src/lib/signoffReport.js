@@ -129,11 +129,16 @@ export function buildSignoffReportHtml({
   const title = handover?.name || 'Visit Sign-Off Sheet';
   const subParts = [handover?.code, handover?.location].filter(Boolean).map(esc).join(' · ');
   const areaWise = groupBy === 'area';
+  // 'current' = every item's latest status right now; otherwise the report
+  // lists only the items updated within the chosen dates.
+  const current = filterSummary?.mode === 'current';
 
   // The browser's "Save as PDF" dialog seeds the file name from <title>, so fold
-  // the layout and the chosen date (single day or range) into it — skip the
-  // generic "All dates".
-  const reportKind = areaWise ? 'Area-wise Sign-Off Report' : 'Sign-Off Report';
+  // the report type, layout and date (the snapshot day, or the chosen day/range)
+  // into it — skip the generic "All dates".
+  const reportKind = `${areaWise ? 'Area-wise ' : ''}${
+    current ? 'Current Status Report' : 'Sign-Off Report'
+  }`;
   const dateLabel = filterSummary?.dateLabel;
   const docTitle =
     dateLabel && dateLabel !== 'All dates'
@@ -288,13 +293,21 @@ export function buildSignoffReportHtml({
     <header>
       <h1>${esc(title)}</h1>
       ${subParts ? `<div class="sub">${subParts}</div>` : ''}
-      <div class="doc-kind">Visit Sign-Off Sheet${areaWise ? ' · Area-wise' : ''} · Official Record</div>
+      <div class="doc-kind">Visit Sign-Off Sheet${current ? ' · Current Status' : ''}${
+        areaWise ? ' · Area-wise' : ''
+      } · Official Record</div>
     </header>
     <div class="meta">
-      <div><b>Generated:</b> ${esc(generatedAt)}</div>
+      <div><b>${current ? 'Status as of' : 'Generated'}:</b> ${esc(generatedAt)}</div>
       <div><b>Grouped by:</b> ${areaWise ? 'Area' : 'Status'}</div>
-      <div><b>${esc(filterSummary?.dateHeading || 'Date range')}:</b> ${esc(filterSummary?.dateLabel || 'All dates')}</div>
-      <div><b>User:</b> ${esc(filterSummary?.userLabel || 'All users')}</div>
+      ${
+        current
+          ? '<div><b>Covers:</b> Latest status of every item, all users</div>'
+          : `<div><b>${esc(filterSummary?.dateHeading || 'Updated')}:</b> ${esc(
+              filterSummary?.dateLabel || 'All dates'
+            )}</div>
+      <div><b>User:</b> ${esc(filterSummary?.userLabel || 'All users')}</div>`
+      }
       <div><b>Statuses:</b> ${esc(filterSummary?.statusLabel || 'All statuses')}</div>
       <div><b>Areas:</b> ${esc(filterSummary?.areaLabel || 'All areas')}</div>
       <div><b>Items:</b> ${totalItems}</div>
@@ -327,7 +340,9 @@ export function downloadSignoffReport(opts) {
   const a = document.createElement('a');
   const dateLabel = opts.filterSummary?.dateLabel;
   const datePart = dateLabel && dateLabel !== 'All dates' ? `-${dateLabel}` : '';
-  const kindPart = opts.groupBy === 'area' ? '-area-wise' : '';
+  const kindPart = `${opts.groupBy === 'area' ? '-area-wise' : ''}${
+    opts.filterSummary?.mode === 'current' ? '-current-status' : ''
+  }`;
   const name = `${opts.handover?.name || 'sign-off'}${kindPart}-report${datePart}`
     .replace(/[^a-z0-9]+/gi, '-')
     .replace(/^-+|-+$/g, '')
