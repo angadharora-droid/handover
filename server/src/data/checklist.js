@@ -8,6 +8,7 @@ export const STATUS_OPTIONS = [
   { val: '', label: '— Select status —' },
   { val: 'accepted', label: '✅ Accepted' },
   { val: 'cph', label: '🏢 CPH Scope' },
+  { val: 'debit-hariganga', label: '🧾 Debit to Hariganga' },
   { val: 'pending-install', label: '⏳ Pending – Installation' },
   { val: 'docs-pending', label: '📄 Physically Accepted, Docs Pending' },
   { val: 'damaged', label: '⚠️ Damaged – Needs Repair' },
@@ -20,6 +21,7 @@ export const STATUS_OPTIONS = [
 export const STATUS_ORDER = [
   'accepted',
   'cph',
+  'debit-hariganga',
   'pending-install',
   'docs-pending',
   'damaged',

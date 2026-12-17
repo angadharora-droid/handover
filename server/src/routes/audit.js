@@ -37,7 +37,7 @@ router.get('/daily', async (req, res) => {
         },
         total: { $sum: 1 },
         completed: {
-          $sum: { $cond: [{ $in: ['$newStatus', ['accepted', 'cph', 'phase2', 'dropped']] }, 1, 0] },
+          $sum: { $cond: [{ $in: ['$newStatus', ['accepted', 'cph', 'debit-hariganga', 'phase2', 'dropped']] }, 1, 0] },
         },
       },
     },
